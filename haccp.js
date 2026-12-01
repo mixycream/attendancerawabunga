@@ -475,9 +475,25 @@ let haccpStore = {
     monitoringLogs: []
 };
 
+const HACCP_DEFAULT_GEMINI_MODEL = 'gemini-3-flash-preview';
+const HACCP_FALLBACK_GEMINI_MODELS = [
+    'gemini-3-flash-preview',
+    'gemini-3.1-pro-preview',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash'
+];
+let haccpDiscoveredModels = [];
+
+function haccpNormalizeModelId(m) {
+    const raw = String(m || '').replace(/^models\//, '').trim();
+    if (!raw || raw === 'gemini-2.0-flash' || raw === 'gemini-2.0-flash-exp') return 'gemini-3-flash-preview';
+    if (raw === 'gemini-2.5-pro' || raw === 'gemini-2.5-pro-preview' || raw === 'gemini-1.5-pro') return 'gemini-3.1-pro-preview';
+    return raw;
+}
+
 let haccpGeminiConfig = {
     apiKey: '',
-    model: 'gemini-2.5-flash',
+    model: HACCP_DEFAULT_GEMINI_MODEL,
     syncCloud: false
 };
 
@@ -520,6 +536,7 @@ function haccpLoadLocal() {
         if (gRaw) {
             const gParsed = JSON.parse(gRaw);
             haccpGeminiConfig = { ...haccpGeminiConfig, ...gParsed };
+            haccpGeminiConfig.model = haccpNormalizeModelId(haccpGeminiConfig.model);
         }
     } catch (e) {}
 
@@ -560,6 +577,7 @@ async function haccpLoadFromCloud() {
                     const gParsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
                     if (gParsed && gParsed.apiKey && !haccpGeminiConfig.apiKey) {
                         haccpGeminiConfig = { ...haccpGeminiConfig, ...gParsed, syncCloud: true };
+                        haccpGeminiConfig.model = haccpNormalizeModelId(haccpGeminiConfig.model);
                         localStorage.setItem(HACCP_LOCAL_GEMINI_KEY, JSON.stringify(haccpGeminiConfig));
                         updated = true;
                     }
@@ -1776,11 +1794,110 @@ function haccpImportFromMealPlanner() {
 // ============================================================================
 // GOOGLE GEMINI AI INTEGRATION (Settings, Contextual Explain, Chat, Auto-Draft)
 // ============================================================================
+function haccpPopulateModelSelects(selectedModel) {
+    const target = haccpNormalizeModelId(selectedModel || haccpGeminiConfig.model || HACCP_DEFAULT_GEMINI_MODEL);
+    const baseOpts = [
+        { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview (Cepat & Terbaru — Disarankan)' },
+        { id: 'gemini-3.1-pro-preview', label: 'gemini-3.1-pro-preview (Analisis Mendalam & Detail)' },
+        { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Ringan & Hemat Kuota)' },
+        { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Legacy Auto-Route)' }
+    ];
+    const combined = [];
+    const seen = new Set();
+    const list = haccpDiscoveredModels.length > 0 ? haccpDiscoveredModels : baseOpts;
+    list.forEach(item => {
+        if (!seen.has(item.id)) {
+            seen.add(item.id);
+            combined.push(item);
+        }
+    });
+    if (target && !seen.has(target)) {
+        combined.unshift({ id: target, label: target });
+    }
+    ['haccpGeminiModelSelect', 'nSetGeminiModelSelect'].forEach(selId => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        sel.innerHTML = combined.map(o =>
+            `<option value="${haccpEscape(o.id)}" ${o.id === target ? 'selected' : ''}>${haccpEscape(o.label)}</option>`
+        ).join('');
+        sel.value = target;
+    });
+}
+
+async function haccpFetchAvailableModels(apiKey) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+        throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+    }
+    const models = (data.models || [])
+        .filter(m =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes('generateContent') &&
+            m.name &&
+            /gemini/i.test(m.name) &&
+            !/(embedding|imagen|veo|tts|audio|robotics|computer-use|aqa)/i.test(m.name)
+        )
+        .map(m => {
+            const id = String(m.name).replace(/^models\//, '');
+            const disp = m.displayName ? `${id} — ${m.displayName}` : id;
+            return { id, label: disp };
+        });
+
+    // Prioritize flash/pro 3.x / 4.x models first
+    models.sort((a, b) => {
+        const score = id => {
+            if (id === 'gemini-3-flash-preview') return 0;
+            if (id === 'gemini-3.1-pro-preview') return 1;
+            if (/gemini-3/i.test(id)) return 2;
+            if (/gemini-4/i.test(id)) return 3;
+            if (id === 'gemini-2.5-flash') return 4;
+            return 5;
+        };
+        return score(a.id) - score(b.id) || a.id.localeCompare(b.id);
+    });
+    if (models.length > 0) {
+        haccpDiscoveredModels = models;
+    }
+    return models;
+}
+
+async function haccpRefreshAvailableModels(keyInputId, selectId, statusId) {
+    const key = (document.getElementById(keyInputId)?.value || '').trim() || haccpGeminiConfig.apiKey;
+    const statusEl = document.getElementById(statusId);
+    if (!key) {
+        if (typeof showToast === 'function') showToast('Masukkan API Key Gemini dulu untuk memuat daftar model.', 'error');
+        return;
+    }
+    try {
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200';
+            statusEl.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Mengambil daftar model aktif dari Google AI Studio...';
+            statusEl.classList.remove('hidden');
+        }
+        const models = await haccpFetchAvailableModels(key);
+        const curVal = document.getElementById(selectId)?.value;
+        const bestId = models.some(m => m.id === curVal) ? curVal : (models[0]?.id || HACCP_DEFAULT_GEMINI_MODEL);
+        haccpPopulateModelSelects(bestId);
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+            statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Ditemukan ${models.length} model aktif!</strong> Model terpilih: <code>${haccpEscape(bestId)}</code>.`;
+        }
+    } catch (e) {
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
+            statusEl.innerHTML = `<strong><i class="fas fa-exclamation-triangle mr-1"></i> Gagal memuat model:</strong> ${haccpEscape(e.message)}`;
+        }
+    }
+}
+
 function haccpOpenGeminiModal() {
     const modal = document.getElementById('haccpGeminiModal');
     if (!modal) return;
+    haccpGeminiConfig.model = haccpNormalizeModelId(haccpGeminiConfig.model);
     document.getElementById('haccpGeminiKeyInput').value = haccpGeminiConfig.apiKey || '';
-    document.getElementById('haccpGeminiModelSelect').value = haccpGeminiConfig.model || 'gemini-2.5-flash';
+    haccpPopulateModelSelects(haccpGeminiConfig.model);
     document.getElementById('haccpGeminiSyncCloud').checked = Boolean(haccpGeminiConfig.syncCloud);
     document.getElementById('haccpGeminiTestStatus').classList.add('hidden');
     modal.classList.remove('hidden');
@@ -1847,7 +1964,7 @@ async function haccpPersistGeminiSettings(apiKey, model, syncCloud) {
 
 async function haccpSaveGeminiConfig() {
     const apiKey = (document.getElementById('haccpGeminiKeyInput')?.value || '').trim();
-    const model = document.getElementById('haccpGeminiModelSelect')?.value || 'gemini-2.5-flash';
+    const model = haccpNormalizeModelId(document.getElementById('haccpGeminiModelSelect')?.value || HACCP_DEFAULT_GEMINI_MODEL);
     const syncCloud = Boolean(document.getElementById('haccpGeminiSyncCloud')?.checked);
 
     await haccpPersistGeminiSettings(apiKey, model, syncCloud);
@@ -1860,11 +1977,11 @@ async function haccpSaveGeminiConfig() {
 
 function haccpRenderSettingsTab() {
     haccpLoadLocal();
+    haccpGeminiConfig.model = haccpNormalizeModelId(haccpGeminiConfig.model);
     const keyInp = document.getElementById('nSetGeminiKeyInput');
-    const modSel = document.getElementById('nSetGeminiModelSelect');
     const syncChk = document.getElementById('nSetGeminiSyncCloud');
     if (keyInp) keyInp.value = haccpGeminiConfig.apiKey || '';
-    if (modSel) modSel.value = haccpGeminiConfig.model || 'gemini-2.5-flash';
+    haccpPopulateModelSelects(haccpGeminiConfig.model);
     if (syncChk) syncChk.checked = Boolean(haccpGeminiConfig.syncCloud);
     document.getElementById('nSetGeminiTestStatus')?.classList.add('hidden');
 
@@ -1885,7 +2002,7 @@ function haccpRenderSettingsTab() {
 
 async function haccpSaveSettingsPageConfig() {
     const apiKey = (document.getElementById('nSetGeminiKeyInput')?.value || '').trim();
-    const model = document.getElementById('nSetGeminiModelSelect')?.value || 'gemini-2.5-flash';
+    const model = haccpNormalizeModelId(document.getElementById('nSetGeminiModelSelect')?.value || HACCP_DEFAULT_GEMINI_MODEL);
     const syncCloud = Boolean(document.getElementById('nSetGeminiSyncCloud')?.checked);
 
     await haccpPersistGeminiSettings(apiKey, model, syncCloud);
@@ -1896,7 +2013,7 @@ async function haccpSaveSettingsPageConfig() {
 
 async function haccpClearGeminiKey() {
     if (!confirm('Hapus API Key Gemini dari perangkat ini' + (haccpGeminiConfig.syncCloud ? ' dan Cloud Supabase?' : '?'))) return;
-    await haccpPersistGeminiSettings('', haccpGeminiConfig.model || 'gemini-2.5-flash', false);
+    await haccpPersistGeminiSettings('', HACCP_DEFAULT_GEMINI_MODEL, false);
     if (typeof sbClient !== 'undefined' && sbClient) {
         try { await sbClient.from('app_config').delete().eq('key', HACCP_CLOUD_GEMINI_KEY); } catch (e) {}
     }
@@ -1904,9 +2021,47 @@ async function haccpClearGeminiKey() {
     if (typeof showToast === 'function') showToast('API Key Gemini telah dihapus.', 'info');
 }
 
+function haccpIsModelUnavailableError(msg) {
+    const m = String(msg || '').toLowerCase();
+    return m.includes('no longer available') || m.includes('not found') || m.includes('is not supported') || m.includes('deprecated');
+}
+
+async function haccpCallWithAutoFallback(apiKey, preferredModel, promptText, systemText, jsonMode = false) {
+    const startModel = haccpNormalizeModelId(preferredModel || HACCP_DEFAULT_GEMINI_MODEL);
+    try {
+        const text = await haccpCallGeminiRaw(apiKey, startModel, promptText, systemText, jsonMode);
+        return { text, usedModel: startModel };
+    } catch (firstErr) {
+        if (!haccpIsModelUnavailableError(firstErr.message)) {
+            throw firstErr;
+        }
+        // Discover live models for this key and build fallback queue
+        let candidates = [...HACCP_FALLBACK_GEMINI_MODELS];
+        try {
+            const live = await haccpFetchAvailableModels(apiKey);
+            if (live.length > 0) {
+                candidates = [...new Set([...live.map(m => m.id), ...candidates])];
+            }
+        } catch (listErr) {}
+
+        for (const cand of candidates) {
+            if (cand === startModel) continue;
+            try {
+                const text = await haccpCallGeminiRaw(apiKey, cand, promptText, systemText, jsonMode);
+                return { text, usedModel: cand, switchedFrom: startModel };
+            } catch (retryErr) {
+                if (!haccpIsModelUnavailableError(retryErr.message)) {
+                    throw retryErr;
+                }
+            }
+        }
+        throw firstErr;
+    }
+}
+
 async function haccpRunKeyTest(keyInputId, modelSelectId, statusBoxId, btnId) {
     const key = (document.getElementById(keyInputId)?.value || '').trim();
-    const model = document.getElementById(modelSelectId)?.value || 'gemini-2.5-flash';
+    const model = haccpNormalizeModelId(document.getElementById(modelSelectId)?.value || HACCP_DEFAULT_GEMINI_MODEL);
     const statusEl = document.getElementById(statusBoxId);
     const btn = document.getElementById(btnId);
     if (!key) {
@@ -1920,10 +2075,13 @@ async function haccpRunKeyTest(keyInputId, modelSelectId, statusBoxId, btnId) {
 
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menguji...'; }
     try {
-        const res = await haccpCallGeminiRaw(key, model, 'Jawab singkat dalam 1 kalimat Bahasa Indonesia: Halo, saya siap membantu audit HACCP BGN.', 'Kamu adalah asisten keamanan pangan BGN.');
+        try { await haccpFetchAvailableModels(key); } catch (e) {}
+        const result = await haccpCallWithAutoFallback(key, model, 'Jawab singkat dalam 1 kalimat Bahasa Indonesia: Halo, saya siap membantu audit HACCP BGN.', 'Kamu adalah asisten keamanan pangan BGN.');
+        haccpPopulateModelSelects(result.usedModel);
         if (statusEl) {
             statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
-            statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Koneksi Berhasil!</strong><div class="mt-1 font-normal">${haccpEscape(res)}</div>`;
+            const switchNote = result.switchedFrom ? `<div class="text-[11px] text-amber-700 mt-1">Catatan: Model lama (${haccpEscape(result.switchedFrom)}) otomatis dialihkan ke <strong>${haccpEscape(result.usedModel)}</strong>.</div>` : '';
+            statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Koneksi Berhasil! (${haccpEscape(result.usedModel)})</strong>${switchNote}<div class="mt-1 font-normal">${haccpEscape(result.text)}</div>`;
             statusEl.classList.remove('hidden');
         }
     } catch (e) {
@@ -1989,7 +2147,18 @@ async function haccpCallGemini(promptText, systemText = '', jsonMode = false) {
         haccpOpenGeminiModal();
         throw new Error('Silakan masukkan API Key Google Gemini terlebih dahulu.');
     }
-    return await haccpCallGeminiRaw(haccpGeminiConfig.apiKey, haccpGeminiConfig.model || 'gemini-2.5-flash', promptText, systemText, jsonMode);
+    const result = await haccpCallWithAutoFallback(
+        haccpGeminiConfig.apiKey,
+        haccpGeminiConfig.model || HACCP_DEFAULT_GEMINI_MODEL,
+        promptText,
+        systemText,
+        jsonMode
+    );
+    if (result.switchedFrom && result.usedModel !== haccpGeminiConfig.model) {
+        await haccpPersistGeminiSettings(haccpGeminiConfig.apiKey, result.usedModel, Boolean(haccpGeminiConfig.syncCloud));
+        haccpPopulateModelSelects(result.usedModel);
+    }
+    return result.text;
 }
 
 const HACCP_SYSTEM_PROMPT = `Anda adalah Ahli Keamanan Pangan & Auditor HACCP bersertifikat untuk Satuan Pelayanan Pemenuhan Gizi (SPPG) Program Makan Bergizi Gratis (MBG) Badan Gizi Nasional (BGN) Indonesia.
