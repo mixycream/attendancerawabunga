@@ -478,9 +478,11 @@ let haccpStore = {
 const HACCP_DEFAULT_GEMINI_MODEL = 'gemini-3-flash-preview';
 const HACCP_FALLBACK_GEMINI_MODELS = [
     'gemini-3-flash-preview',
-    'gemini-3.1-pro-preview',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash'
+    'gemma-3-27b-it',
+    'gemma-3-12b-it'
 ];
 let haccpDiscoveredModels = [];
 
@@ -1836,26 +1838,32 @@ async function haccpFetchAvailableModels(apiKey) {
             Array.isArray(m.supportedGenerationMethods) &&
             m.supportedGenerationMethods.includes('generateContent') &&
             m.name &&
-            /gemini/i.test(m.name) &&
+            /(gemini|gemma)/i.test(m.name) &&
             !/(embedding|imagen|veo|tts|audio|robotics|computer-use|aqa)/i.test(m.name)
         )
         .map(m => {
             const id = String(m.name).replace(/^models\//, '');
-            const disp = m.displayName ? `${id} — ${m.displayName}` : id;
-            return { id, label: disp };
+            const isPro = /pro/i.test(id) && !/flash/i.test(id);
+            const tag = isPro ? ' [Perlu Billing jika Free Tier limit: 0]' : ' [Support Free Tier]';
+            const disp = (m.displayName ? `${id} — ${m.displayName}` : id) + tag;
+            return { id, label: disp, isPro };
         });
 
-    // Prioritize flash/pro 3.x / 4.x models first
+    // Prioritize Free-Tier friendly Flash / Flash-Lite models FIRST above Pro models
     models.sort((a, b) => {
-        const score = id => {
+        const score = item => {
+            const id = item.id;
             if (id === 'gemini-3-flash-preview') return 0;
-            if (id === 'gemini-3.1-pro-preview') return 1;
-            if (/gemini-3/i.test(id)) return 2;
-            if (/gemini-4/i.test(id)) return 3;
-            if (id === 'gemini-2.5-flash') return 4;
-            return 5;
+            if (id === 'gemini-2.5-flash') return 1;
+            if (id === 'gemini-2.5-flash-lite') return 2;
+            if (id === 'gemini-3.5-flash-lite') return 3;
+            if (/flash/i.test(id) && !item.isPro) return 4;
+            if (/gemma-3-27b/i.test(id)) return 5;
+            if (/gemma/i.test(id)) return 6;
+            if (id === 'gemini-3.1-pro-preview') return 8;
+            return 9;
         };
-        return score(a.id) - score(b.id) || a.id.localeCompare(b.id);
+        return score(a) - score(b) || a.id.localeCompare(b.id);
     });
     if (models.length > 0) {
         haccpDiscoveredModels = models;
@@ -2023,7 +2031,12 @@ async function haccpClearGeminiKey() {
 
 function haccpIsModelUnavailableError(msg) {
     const m = String(msg || '').toLowerCase();
-    return m.includes('no longer available') || m.includes('not found') || m.includes('is not supported') || m.includes('deprecated');
+    return m.includes('no longer available') ||
+        m.includes('not found') ||
+        m.includes('is not supported') ||
+        m.includes('deprecated') ||
+        m.includes('limit: 0') ||
+        (m.includes('free_tier') && m.includes('quota'));
 }
 
 async function haccpCallWithAutoFallback(apiKey, preferredModel, promptText, systemText, jsonMode = false) {
@@ -2035,25 +2048,31 @@ async function haccpCallWithAutoFallback(apiKey, preferredModel, promptText, sys
         if (!haccpIsModelUnavailableError(firstErr.message)) {
             throw firstErr;
         }
-        // Discover live models for this key and build fallback queue
+        // Discover live models for this key and prioritize Free-Tier Flash/Gemma models first
         let candidates = [...HACCP_FALLBACK_GEMINI_MODELS];
         try {
             const live = await haccpFetchAvailableModels(apiKey);
             if (live.length > 0) {
-                candidates = [...new Set([...live.map(m => m.id), ...candidates])];
+                const freeFirst = live.filter(m => !m.isPro).map(m => m.id);
+                candidates = [...new Set([...HACCP_FALLBACK_GEMINI_MODELS, ...freeFirst])];
             }
         } catch (listErr) {}
 
+        let lastErr = firstErr;
         for (const cand of candidates) {
             if (cand === startModel) continue;
             try {
                 const text = await haccpCallGeminiRaw(apiKey, cand, promptText, systemText, jsonMode);
                 return { text, usedModel: cand, switchedFrom: startModel };
             } catch (retryErr) {
+                lastErr = retryErr;
                 if (!haccpIsModelUnavailableError(retryErr.message)) {
                     throw retryErr;
                 }
             }
+        }
+        if (String(lastErr.message || firstErr.message).includes('limit: 0')) {
+            throw new Error(`Model (${startModel}) memiliki kuota Free Tier = 0 (khusus akun berbayar/billing), dan model Flash Free Tier di project API Key ini juga belum memiliki kuota aktif. Aktifkan Billing di Google AI Studio atau buat API Key di Project Google AI Studio baru (mode Free Tier Flash). Detail: ${firstErr.message}`);
         }
         throw firstErr;
     }
@@ -2078,9 +2097,12 @@ async function haccpRunKeyTest(keyInputId, modelSelectId, statusBoxId, btnId) {
         try { await haccpFetchAvailableModels(key); } catch (e) {}
         const result = await haccpCallWithAutoFallback(key, model, 'Jawab singkat dalam 1 kalimat Bahasa Indonesia: Halo, saya siap membantu audit HACCP BGN.', 'Kamu adalah asisten keamanan pangan BGN.');
         haccpPopulateModelSelects(result.usedModel);
+        if (result.switchedFrom && key === haccpGeminiConfig.apiKey) {
+            await haccpPersistGeminiSettings(key, result.usedModel, Boolean(haccpGeminiConfig.syncCloud));
+        }
         if (statusEl) {
             statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
-            const switchNote = result.switchedFrom ? `<div class="text-[11px] text-amber-700 mt-1">Catatan: Model lama (${haccpEscape(result.switchedFrom)}) otomatis dialihkan ke <strong>${haccpEscape(result.usedModel)}</strong>.</div>` : '';
+            const switchNote = result.switchedFrom ? `<div class="text-[11px] text-amber-800 mt-1 bg-amber-50 p-2 rounded-lg border border-amber-200">Info: Model <strong>${haccpEscape(result.switchedFrom)}</strong> berkuota Free Tier = 0 (khusus akun berbayar), sehingga otomatis dialihkan ke <strong>${haccpEscape(result.usedModel)}</strong>. Jangan lupa klik <strong>Simpan Pengaturan AI</strong>!</div>` : '';
             statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Koneksi Berhasil! (${haccpEscape(result.usedModel)})</strong>${switchNote}<div class="mt-1 font-normal">${haccpEscape(result.text)}</div>`;
             statusEl.classList.remove('hidden');
         }
@@ -2115,13 +2137,18 @@ async function haccpSaveSppgFromSettings() {
 
 async function haccpCallGeminiRaw(apiKey, model, promptText, systemText, jsonMode = false) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const isGemma = /^gemma/i.test(model);
+    const finalPrompt = (isGemma && systemText)
+        ? `${systemText}\n\n${promptText}${jsonMode ? '\n\nKembalikan HANYA JSON object valid tanpa markdown fence.' : ''}`
+        : promptText;
+
     const body = {
-        contents: [{ role: 'user', parts: [{ text: promptText }] }]
+        contents: [{ role: 'user', parts: [{ text: finalPrompt }] }]
     };
-    if (systemText) {
+    if (systemText && !isGemma) {
         body.systemInstruction = { parts: [{ text: systemText }] };
     }
-    if (jsonMode) {
+    if (jsonMode && !isGemma) {
         body.generationConfig = { responseMimeType: 'application/json' };
     }
 
@@ -2137,8 +2164,12 @@ async function haccpCallGeminiRaw(apiKey, model, promptText, systemText, jsonMod
         throw new Error(errMsg);
     }
 
-    const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    let text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     if (!text) throw new Error('Gemini tidak mengembalikan respons teks.');
+    if (isGemma && jsonMode) {
+        const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fenceMatch) text = fenceMatch[1].trim();
+    }
     return text;
 }
 
