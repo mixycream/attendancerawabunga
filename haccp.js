@@ -570,7 +570,10 @@ async function haccpLoadFromCloud() {
             if (!haccpStore.studies.find(s => s.id === haccpActiveStudyId)) {
                 haccpActiveStudyId = haccpStore.studies[0]?.id || null;
             }
-            haccpRenderAll();
+            haccpSyncIndicators();
+            if (haccpInitialized) haccpRenderAll();
+            const setTab = document.getElementById('nTab-settings');
+            if (setTab && !setTab.classList.contains('hidden')) haccpRenderSettingsTab();
         }
     } catch (e) {
         console.warn('haccpLoadFromCloud warning:', e);
@@ -628,11 +631,16 @@ function haccpSwitchSection(sectionKey) {
     haccpRenderAll();
 }
 
-function haccpRenderAll() {
-    // 1. Update AI Status Pill
+function haccpSyncIndicators() {
+    const hasKey = Boolean(haccpGeminiConfig.apiKey);
+    const dot = document.getElementById('nSettingsAiDot');
+    if (dot) {
+        dot.className = hasKey ? 'w-2 h-2 rounded-full bg-emerald-500' : 'w-2 h-2 rounded-full bg-amber-400';
+        dot.title = hasKey ? `Gemini AI Aktif (${haccpGeminiConfig.model})` : 'API Key Gemini belum diatur';
+    }
     const aiPill = document.getElementById('haccpAiStatusPill');
     if (aiPill) {
-        if (haccpGeminiConfig.apiKey) {
+        if (hasKey) {
             aiPill.className = 'px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-bold';
             aiPill.innerHTML = `<i class="fas fa-check-circle mr-1 text-emerald-500"></i> Gemini AI Aktif (${haccpEscape(haccpGeminiConfig.model)})`;
         } else {
@@ -640,6 +648,21 @@ function haccpRenderAll() {
             aiPill.innerHTML = `<i class="fas fa-key mr-1"></i> API Key Gemini Belum Diatur`;
         }
     }
+    const badge = document.getElementById('nSetGeminiBadge');
+    if (badge) {
+        if (hasKey) {
+            badge.className = 'px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold';
+            badge.innerHTML = `<i class="fas fa-check-circle mr-1"></i> Aktif (${haccpEscape(haccpGeminiConfig.model)})`;
+        } else {
+            badge.className = 'px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold';
+            badge.textContent = 'Belum Diatur';
+        }
+    }
+}
+
+function haccpRenderAll() {
+    // 1. Update AI Status indicators
+    haccpSyncIndicators();
 
     // 2. Update Study Selector
     const sel = document.getElementById('haccpStudySelector');
@@ -1767,9 +1790,9 @@ function haccpCloseGeminiModal() {
     document.getElementById('haccpGeminiModal')?.classList.add('hidden');
 }
 
-function haccpToggleKeyVisibility() {
-    const inp = document.getElementById('haccpGeminiKeyInput');
-    const icon = document.getElementById('haccpGeminiEyeIcon');
+function haccpToggleKeyInput(inputId, iconId) {
+    const inp = document.getElementById(inputId);
+    const icon = document.getElementById(iconId);
     if (!inp) return;
     if (inp.type === 'password') {
         inp.type = 'text';
@@ -1780,11 +1803,30 @@ function haccpToggleKeyVisibility() {
     }
 }
 
-async function haccpSaveGeminiConfig() {
-    const apiKey = (document.getElementById('haccpGeminiKeyInput')?.value || '').trim();
-    const model = document.getElementById('haccpGeminiModelSelect')?.value || 'gemini-2.5-flash';
-    const syncCloud = Boolean(document.getElementById('haccpGeminiSyncCloud')?.checked);
+function haccpToggleKeyVisibility() {
+    haccpToggleKeyInput('haccpGeminiKeyInput', 'haccpGeminiEyeIcon');
+}
 
+function haccpToggleSettingsKeyVisibility() {
+    haccpToggleKeyInput('nSetGeminiKeyInput', 'nSetGeminiEyeIcon');
+}
+
+async function haccpPasteGeminiKey() {
+    try {
+        const text = (await navigator.clipboard.readText() || '').trim();
+        const inp = document.getElementById('nSetGeminiKeyInput');
+        if (inp && text) {
+            inp.value = text;
+            if (typeof showToast === 'function') showToast('API Key ditempel dari clipboard!', 'info');
+        } else if (typeof showToast === 'function') {
+            showToast('Clipboard kosong, silakan paste manual (Ctrl+V).', 'info');
+        }
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('Izin clipboard ditolak browser, silakan tekan Ctrl+V di kolom API Key.', 'info');
+    }
+}
+
+async function haccpPersistGeminiSettings(apiKey, model, syncCloud) {
     haccpGeminiConfig = { apiKey, model, syncCloud };
     localStorage.setItem(HACCP_LOCAL_GEMINI_KEY, JSON.stringify(haccpGeminiConfig));
 
@@ -1799,38 +1841,118 @@ async function haccpSaveGeminiConfig() {
         }
     }
 
+    haccpSyncIndicators();
+    if (haccpInitialized) haccpRenderAll();
+}
+
+async function haccpSaveGeminiConfig() {
+    const apiKey = (document.getElementById('haccpGeminiKeyInput')?.value || '').trim();
+    const model = document.getElementById('haccpGeminiModelSelect')?.value || 'gemini-2.5-flash';
+    const syncCloud = Boolean(document.getElementById('haccpGeminiSyncCloud')?.checked);
+
+    await haccpPersistGeminiSettings(apiKey, model, syncCloud);
     haccpCloseGeminiModal();
-    haccpRenderAll();
+    haccpRenderSettingsTab();
     if (typeof showToast === 'function') {
         showToast(apiKey ? 'API Key Gemini tersimpan & siap digunakan!' : 'API Key Gemini dikosongkan.', 'success');
     }
 }
 
-async function haccpTestGeminiConnection() {
-    const key = (document.getElementById('haccpGeminiKeyInput')?.value || '').trim();
-    const model = document.getElementById('haccpGeminiModelSelect')?.value || 'gemini-2.5-flash';
-    const statusEl = document.getElementById('haccpGeminiTestStatus');
-    const btn = document.getElementById('haccpTestKeyBtn');
+function haccpRenderSettingsTab() {
+    haccpLoadLocal();
+    const keyInp = document.getElementById('nSetGeminiKeyInput');
+    const modSel = document.getElementById('nSetGeminiModelSelect');
+    const syncChk = document.getElementById('nSetGeminiSyncCloud');
+    if (keyInp) keyInp.value = haccpGeminiConfig.apiKey || '';
+    if (modSel) modSel.value = haccpGeminiConfig.model || 'gemini-2.5-flash';
+    if (syncChk) syncChk.checked = Boolean(haccpGeminiConfig.syncCloud);
+    document.getElementById('nSetGeminiTestStatus')?.classList.add('hidden');
+
+    const p = haccpStore.sppgProfile || {};
+    const sppgName = document.getElementById('nSetSppgName');
+    const yayasan = document.getElementById('nSetYayasan');
+    const kab = document.getElementById('nSetKabupaten');
+    const docCode = document.getElementById('nSetDocCode');
+    const alamat = document.getElementById('nSetAlamat');
+    if (sppgName) sppgName.value = p.sppgName || '';
+    if (yayasan) yayasan.value = p.yayasan || '';
+    if (kab) kab.value = p.kabupaten || '';
+    if (docCode) docCode.value = p.docCode || '';
+    if (alamat) alamat.value = p.alamat || '';
+
+    haccpSyncIndicators();
+}
+
+async function haccpSaveSettingsPageConfig() {
+    const apiKey = (document.getElementById('nSetGeminiKeyInput')?.value || '').trim();
+    const model = document.getElementById('nSetGeminiModelSelect')?.value || 'gemini-2.5-flash';
+    const syncCloud = Boolean(document.getElementById('nSetGeminiSyncCloud')?.checked);
+
+    await haccpPersistGeminiSettings(apiKey, model, syncCloud);
+    if (typeof showToast === 'function') {
+        showToast(apiKey ? 'API Key Gemini disimpan! Fitur AI HACCP siap dipakai.' : 'API Key Gemini dikosongkan.', 'success');
+    }
+}
+
+async function haccpClearGeminiKey() {
+    if (!confirm('Hapus API Key Gemini dari perangkat ini' + (haccpGeminiConfig.syncCloud ? ' dan Cloud Supabase?' : '?'))) return;
+    await haccpPersistGeminiSettings('', haccpGeminiConfig.model || 'gemini-2.5-flash', false);
+    if (typeof sbClient !== 'undefined' && sbClient) {
+        try { await sbClient.from('app_config').delete().eq('key', HACCP_CLOUD_GEMINI_KEY); } catch (e) {}
+    }
+    haccpRenderSettingsTab();
+    if (typeof showToast === 'function') showToast('API Key Gemini telah dihapus.', 'info');
+}
+
+async function haccpRunKeyTest(keyInputId, modelSelectId, statusBoxId, btnId) {
+    const key = (document.getElementById(keyInputId)?.value || '').trim();
+    const model = document.getElementById(modelSelectId)?.value || 'gemini-2.5-flash';
+    const statusEl = document.getElementById(statusBoxId);
+    const btn = document.getElementById(btnId);
     if (!key) {
-        statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
-        statusEl.textContent = 'Masukkan API Key Google Gemini terlebih dahulu.';
-        statusEl.classList.remove('hidden');
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
+            statusEl.textContent = 'Masukkan API Key Google Gemini terlebih dahulu.';
+            statusEl.classList.remove('hidden');
+        }
         return;
     }
 
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menguji...'; }
     try {
         const res = await haccpCallGeminiRaw(key, model, 'Jawab singkat dalam 1 kalimat Bahasa Indonesia: Halo, saya siap membantu audit HACCP BGN.', 'Kamu adalah asisten keamanan pangan BGN.');
-        statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
-        statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Koneksi Berhasil!</strong><div class="mt-1 font-normal">${haccpEscape(res)}</div>`;
-        statusEl.classList.remove('hidden');
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+            statusEl.innerHTML = `<strong><i class="fas fa-check-circle mr-1"></i> Koneksi Berhasil!</strong><div class="mt-1 font-normal">${haccpEscape(res)}</div>`;
+            statusEl.classList.remove('hidden');
+        }
     } catch (e) {
-        statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
-        statusEl.innerHTML = `<strong><i class="fas fa-exclamation-triangle mr-1"></i> Koneksi Gagal:</strong> ${haccpEscape(e.message)}`;
-        statusEl.classList.remove('hidden');
+        if (statusEl) {
+            statusEl.className = 'p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
+            statusEl.innerHTML = `<strong><i class="fas fa-exclamation-triangle mr-1"></i> Koneksi Gagal:</strong> ${haccpEscape(e.message)}`;
+            statusEl.classList.remove('hidden');
+        }
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-plug"></i> Tes Koneksi'; }
     }
+}
+
+async function haccpTestGeminiConnection() {
+    await haccpRunKeyTest('haccpGeminiKeyInput', 'haccpGeminiModelSelect', 'haccpGeminiTestStatus', 'haccpTestKeyBtn');
+}
+
+async function haccpTestSettingsGemini() {
+    await haccpRunKeyTest('nSetGeminiKeyInput', 'nSetGeminiModelSelect', 'nSetGeminiTestStatus', 'nSetTestKeyBtn');
+}
+
+async function haccpSaveSppgFromSettings() {
+    haccpStore.sppgProfile.sppgName = document.getElementById('nSetSppgName')?.value || '';
+    haccpStore.sppgProfile.yayasan = document.getElementById('nSetYayasan')?.value || '';
+    haccpStore.sppgProfile.kabupaten = document.getElementById('nSetKabupaten')?.value || '';
+    haccpStore.sppgProfile.docCode = document.getElementById('nSetDocCode')?.value || '';
+    haccpStore.sppgProfile.alamat = document.getElementById('nSetAlamat')?.value || '';
+    await haccpSaveAllToCloud(true);
+    if (haccpInitialized) haccpRenderAll();
 }
 
 async function haccpCallGeminiRaw(apiKey, model, promptText, systemText, jsonMode = false) {

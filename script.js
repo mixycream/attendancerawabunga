@@ -10593,6 +10593,11 @@ function initNutritionist() {
     nRenderDatabase();
     nRecalcPlanner();
     nCheckCloudPlanSilently();
+    if (typeof haccpLoadLocal === 'function') {
+        haccpLoadLocal();
+        if (typeof haccpSyncIndicators === 'function') haccpSyncIndicators();
+        if (typeof haccpLoadFromCloud === 'function') haccpLoadFromCloud();
+    }
 }
 
 function nSetupProfile() {
@@ -10659,7 +10664,7 @@ function nSwitchTab(id) {
     document.querySelectorAll('.n-nav-item').forEach(el => el.classList.remove('active'));
     const btn = document.querySelector(`.n-nav-item[data-ntab="${id}"]`);
     if (btn) btn.classList.add('active');
-    const titles = { overview: 'Ringkasan Kinerja', planner: 'Meal Planner & Gizi', database: 'Komposisi Bahan', history: 'Riwayat Cloud', haccp: 'HACCP (Standar BGN & AI)' };
+    const titles = { overview: 'Ringkasan Kinerja', planner: 'Meal Planner & Gizi', database: 'Komposisi Bahan', history: 'Riwayat Cloud', haccp: 'HACCP (Standar BGN & AI)', settings: 'Pengaturan & API Key AI' };
     document.getElementById('nPageTitle').textContent = titles[id] || id;
 
     if (id === 'history') {
@@ -10667,6 +10672,9 @@ function nSwitchTab(id) {
     }
     if (id === 'haccp' && typeof haccpInit === 'function') {
         haccpInit();
+    }
+    if (id === 'settings' && typeof haccpRenderSettingsTab === 'function') {
+        haccpRenderSettingsTab();
     }
 }
 

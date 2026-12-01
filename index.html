@@ -4210,6 +4210,10 @@
                         <span class="flex items-center gap-3"><i class="fas fa-shield-alt w-5 text-center text-[14px]"></i> HACCP (BGN)</span>
                         <span class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-[9px] font-black uppercase tracking-wider">AI</span>
                     </button>
+                    <button onclick="nSwitchTab('settings')" data-ntab="settings" class="n-nav-item w-full text-left px-4 py-3 rounded-xl text-[13px] font-bold text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 transition-all flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-3"><i class="fas fa-cog w-5 text-center text-[14px]"></i> Pengaturan & AI</span>
+                        <span id="nSettingsAiDot" class="w-2 h-2 rounded-full bg-amber-400" title="Status API Key Gemini"></span>
+                    </button>
                 </nav>
                 <div class="p-4 border-t border-slate-50 space-y-3">
                     <div class="flex items-center gap-3 px-3 py-2 bg-slate-50/50 rounded-xl">
@@ -4240,6 +4244,9 @@
                         <span id="nSyncBadge" class="hidden md:inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-full">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Tersinkron Cloud
                         </span>
+                        <button onclick="nSwitchTab('settings')" class="w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-emerald-600 hover:border-emerald-300 flex items-center justify-center transition-all active:scale-95 shadow-sm" title="Pengaturan Ahli Gizi & API Key Gemini">
+                            <i class="fas fa-cog text-xs"></i>
+                        </button>
                         <button onclick="setSyncButtonLoading(this,true); fetchData(true)" class="w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-emerald-600 hover:border-emerald-300 flex items-center justify-center transition-all active:scale-95 shadow-sm">
                             <i class="fas fa-sync-alt text-xs"></i>
                         </button>
@@ -4765,6 +4772,127 @@
                         <!-- Dynamic HACCP Workspace Container -->
                         <div id="haccpWorkspaceContainer" class="space-y-5">
                             <!-- Rendered dynamically by haccp.js -->
+                        </div>
+                    </div>
+
+                    <!-- TAB: PENGATURAN AHLI GIZI & API KEY GEMINI -->
+                    <div id="nTab-settings" class="n-tab-pane hidden p-4 md:p-7 space-y-6">
+                        <div class="max-w-3xl space-y-6">
+                            <div>
+                                <h3 class="text-lg font-black text-slate-800 tracking-tight">Pengaturan Halaman Ahli Gizi & Integrasi AI</h3>
+                                <p class="text-xs text-slate-400 mt-1">Atur API Key Google Gemini untuk asisten AI HACCP dan sesuaikan identitas SPPG Anda.</p>
+                            </div>
+
+                            <!-- Card 1: Google Gemini API Key -->
+                            <div class="bg-white rounded-2xl border border-slate-100 overflow-hidden shadow-2xs">
+                                <div class="px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-violet-50 via-indigo-50/50 to-white flex items-center justify-between flex-wrap gap-2">
+                                    <div class="flex items-center gap-2.5">
+                                        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-sm">
+                                            <i class="fas fa-robot text-sm"></i>
+                                        </div>
+                                        <div>
+                                            <h4 class="font-extrabold text-sm text-slate-800">Google Gemini API Key</h4>
+                                            <p class="text-[11px] text-slate-400">Mengaktifkan tombol Jelaskan AI, Chat Asisten HACCP, & Auto-Draft Menu.</p>
+                                        </div>
+                                    </div>
+                                    <span id="nSetGeminiBadge" class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">Belum Diatur</span>
+                                </div>
+
+                                <div class="p-5 space-y-4 text-xs text-slate-600">
+                                    <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-100 text-sky-800 leading-relaxed">
+                                        <strong class="block mb-0.5"><i class="fas fa-key mr-1"></i> Cara Mendapatkan & Memasang API Key:</strong>
+                                        Buat API Key gratis/berbayar di <strong>Google AI Studio</strong> (<code class="px-1 py-0.5 bg-white rounded">aistudio.google.com</code>), lalu paste key berawalan <code class="px-1 py-0.5 bg-white rounded">AIza...</code> di kolom bawah ini dan klik <strong>Simpan Pengaturan AI</strong>.
+                                    </div>
+
+                                    <div class="space-y-1.5">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Paste Google Gemini API Key di Sini</label>
+                                        <div class="flex gap-2">
+                                            <div class="relative flex-1">
+                                                <input id="nSetGeminiKeyInput" type="password" class="input-field pr-10 font-mono text-xs" placeholder="Tempel API Key di sini (contoh: AIzaSy...)" autocomplete="off">
+                                                <button type="button" onclick="haccpToggleSettingsKeyVisibility()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" title="Tampilkan / Sembunyikan">
+                                                    <i id="nSetGeminiEyeIcon" class="fas fa-eye"></i>
+                                                </button>
+                                            </div>
+                                            <button type="button" onclick="haccpPasteGeminiKey()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5 shrink-0" title="Tempel dari Clipboard">
+                                                <i class="fas fa-paste"></i> Paste
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="space-y-1.5">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Pilih Model Gemini AI</label>
+                                        <select id="nSetGeminiModelSelect" class="input-field font-bold text-slate-700">
+                                            <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat & Hemat Kuota — Disarankan)</option>
+                                            <option value="gemini-2.5-pro">gemini-2.5-pro (Analisis Mendalam & Detail)</option>
+                                            <option value="gemini-2.0-flash">gemini-2.0-flash (Alternatif Stabil)</option>
+                                        </select>
+                                    </div>
+
+                                    <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
+                                        <input id="nSetGeminiSyncCloud" type="checkbox" class="mt-0.5 rounded text-emerald-600">
+                                        <span>
+                                            <strong class="text-slate-700 block">Simpan & Sinkronkan API Key ke Supabase (Cloud)</strong>
+                                            <span class="text-[11px] text-slate-400">Centang agar tidak perlu input ulang saat login di HP/laptop lain. Jika tidak dicentang, API Key hanya disimpan di browser perangkat ini.</span>
+                                        </span>
+                                    </label>
+
+                                    <div id="nSetGeminiTestStatus" class="hidden p-3 rounded-xl text-xs font-semibold"></div>
+
+                                    <div class="pt-2 flex items-center justify-between flex-wrap gap-2 border-t border-slate-100">
+                                        <div class="flex items-center gap-2">
+                                            <button type="button" onclick="haccpTestSettingsGemini()" id="nSetTestKeyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition flex items-center gap-1.5">
+                                                <i class="fas fa-plug"></i> Tes Koneksi Key
+                                            </button>
+                                            <button type="button" onclick="haccpClearGeminiKey()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200/70 transition flex items-center gap-1.5">
+                                                <i class="fas fa-trash-alt"></i> Hapus Key
+                                            </button>
+                                        </div>
+                                        <button type="button" onclick="haccpSaveSettingsPageConfig()" class="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/15 transition active:scale-95 flex items-center gap-1.5">
+                                            <i class="fas fa-save"></i> Simpan Pengaturan AI
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Card 2: Identitas SPPG Default -->
+                            <div class="bg-white rounded-2xl border border-slate-100 overflow-hidden shadow-2xs">
+                                <div class="px-5 py-4 border-b border-slate-100 flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                        <i class="fas fa-building text-sm"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="font-extrabold text-sm text-slate-800">Identitas SPPG Default</h4>
+                                        <p class="text-[11px] text-slate-400">Otomatis digunakan pada kop/header laporan HACCP BGN Anda.</p>
+                                    </div>
+                                </div>
+                                <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                    <div class="space-y-1">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase">Nama SPPG</label>
+                                        <input id="nSetSppgName" type="text" class="input-field font-bold">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase">Yayasan Penyelenggara</label>
+                                        <input id="nSetYayasan" type="text" class="input-field font-semibold">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase">Kabupaten / Kota</label>
+                                        <input id="nSetKabupaten" type="text" class="input-field">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase">Kode Dokumen HACCP</label>
+                                        <input id="nSetDocCode" type="text" class="input-field font-mono">
+                                    </div>
+                                    <div class="space-y-1 md:col-span-2">
+                                        <label class="text-[10px] font-extrabold text-slate-400 uppercase">Alamat Lengkap SPPG</label>
+                                        <input id="nSetAlamat" type="text" class="input-field">
+                                    </div>
+                                    <div class="md:col-span-2 flex justify-end pt-2 border-t border-slate-100">
+                                        <button type="button" onclick="haccpSaveSppgFromSettings()" class="px-5 py-2 rounded-xl text-xs font-extrabold text-white bg-teal-600 hover:bg-teal-700 shadow-sm transition active:scale-95 flex items-center gap-1.5">
+                                            <i class="fas fa-check"></i> Simpan Identitas & Sinkronkan Cloud
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -5442,8 +5570,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <!-- MAIN SCRIPT -->
-    <script src="script.js?v=3.5.0"></script>
+    <script src="script.js?v=3.5.1"></script>
     <!-- HACCP BGN + GEMINI AI MODULE -->
-    <script src="haccp.js?v=1.0.0"></script>
+    <script src="haccp.js?v=1.0.1"></script>
 </body>
 </html>
