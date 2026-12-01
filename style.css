@@ -2331,3 +2331,70 @@ html.dark #moreSheetCard [style*="rgba(0,0,0,0.36)"]  { color: rgba(140,165,255,
         box-shadow: none !important;
     }
 }
+
+/* =============================================
+   HACCP BGN MODULE & PRINT STYLES
+   ============================================= */
+.h-subnav-btn {
+    color: #64748b;
+    background: transparent;
+}
+.h-subnav-btn:hover {
+    color: #047857;
+    background: #ecfdf5;
+}
+.h-subnav-btn.active {
+    color: #ffffff;
+    background: linear-gradient(135deg, #059669, #0d9488);
+    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.22);
+}
+
+@media print {
+    body.printing-haccp {
+        background: #ffffff !important;
+        color: #000000 !important;
+    }
+    body.printing-haccp #nutritionistLayout,
+    body.printing-haccp #nSidebar,
+    body.printing-haccp #nSidebarOverlay,
+    body.printing-haccp header,
+    body.printing-haccp #nMainContent,
+    body.printing-haccp #nPrintArea,
+    body.printing-haccp #haccpGeminiModal,
+    body.printing-haccp #haccpExplainModal,
+    body.printing-haccp #haccpAiDrawer,
+    body.printing-haccp #haccpAiDrawerBackdrop,
+    body.printing-haccp #specialRoleLayout,
+    body.printing-haccp #adminLayout,
+    body.printing-haccp #securityLayout,
+    body.printing-haccp #loaderEl,
+    body.printing-haccp #toastContainer {
+        display: none !important; opacity: 0 !important; visibility: hidden !important; height: 0 !important; width: 0 !important;
+    }
+    body.printing-haccp #haccpPrintArea {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 8mm !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+    }
+    body.printing-haccp #haccpPrintArea table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        page-break-inside: auto;
+    }
+    body.printing-haccp #haccpPrintArea tr {
+        page-break-inside: avoid;
+    }
+    body.printing-haccp #haccpPrintArea th,
+    body.printing-haccp #haccpPrintArea td {
+        border: 1px solid #334155 !important;
+        color: #000000 !important;
+        background: #ffffff !important;
+    }
+    body.printing-haccp #haccpPrintArea thead th {
+        background-color: #f1f5f9 !important;
+    }
+}

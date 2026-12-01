@@ -10659,11 +10659,14 @@ function nSwitchTab(id) {
     document.querySelectorAll('.n-nav-item').forEach(el => el.classList.remove('active'));
     const btn = document.querySelector(`.n-nav-item[data-ntab="${id}"]`);
     if (btn) btn.classList.add('active');
-    const titles = { overview: 'Ringkasan Kinerja', planner: 'Meal Planner & Gizi', database: 'Komposisi Bahan', history: 'Riwayat Cloud' };
+    const titles = { overview: 'Ringkasan Kinerja', planner: 'Meal Planner & Gizi', database: 'Komposisi Bahan', history: 'Riwayat Cloud', haccp: 'HACCP (Standar BGN & AI)' };
     document.getElementById('nPageTitle').textContent = titles[id] || id;
 
     if (id === 'history') {
         nLoadHistoryFromCloud();
+    }
+    if (id === 'haccp' && typeof haccpInit === 'function') {
+        haccpInit();
     }
 }
 
